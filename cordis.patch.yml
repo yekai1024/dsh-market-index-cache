@@ -1,0 +1,11 @@
+# dsh-market-index-cache inserts this row so the cache decorates the live
+# `pluginMarket` service. `pluginMarket` is provided by the market bundle, so
+# this row only mounts after it.
+- insert:
+    - id: market-index-cache
+      name: '@local/dsh-market-index-cache'
+      # No `disabled: !!js` expression here. One was tried (`!ctx.get('pluginMarket')`)
+      # and it fails the row during patch evaluation — the bundle then reports a bare
+      # "failed to import" at boot and never mounts. apply() already tolerates a
+      # missing pluginMarket (it logs and leaves the market service alone), so the
+      # guard is unnecessary.

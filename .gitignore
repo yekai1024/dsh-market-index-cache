@@ -1,0 +1,4 @@
+# Local artifacts — not part of the bundle (see "files" in package.json).
+node_modules/
+.fixture/
+e2e.log

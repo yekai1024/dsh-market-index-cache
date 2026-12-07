@@ -1,0 +1,54 @@
+{
+  "name": "@local/dsh-market-index-cache",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Cache the plugin-market index on disk and reuse it across restarts for a set number of days, so Discover opens without downloading it again.",
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "dsh",
+    "plugin-market",
+    "cache"
+  ],
+  "author": "yekai1024",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yekai1024/dsh-market-index-cache.git"
+  },
+  "bugs": {
+    "url": "https://github.com/yekai1024/dsh-market-index-cache/issues"
+  },
+  "homepage": "https://github.com/yekai1024/dsh-market-index-cache#readme",
+  "engines": {
+    "dsh": ">=0.2.2-rc.2"
+  },
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "lib/*.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "README.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-plugin-manager"
+      ]
+    }
+  }
+}
