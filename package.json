@@ -1,5 +1,5 @@
 {
-  "name": "@local/dsh-market-index-cache",
+  "name": "dsh-market-index-cache",
   "version": "1.0.0",
   "type": "module",
   "description": "Cache the plugin-market index on disk and reuse it across restarts for a set number of days, so Discover opens without downloading it again.",

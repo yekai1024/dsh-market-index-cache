@@ -13,7 +13,7 @@ window.__ModuleLoader__.load({
   // Must be the full npm package name: the client-modules loader matches the
   // registered id against the package name it loaded, so a short id makes it
   // report "loaded without registering".
-  id: '@local/dsh-market-index-cache',
+  id: 'dsh-market-index-cache',
   factory(require) {
     const React = require('react')
     const h = React.createElement
@@ -219,8 +219,8 @@ window.__ModuleLoader__.load({
           name: 'plugins.bundle.config',
           // The bundle page matches slot entries against the bundle's npm
           // package name (renderSlot(…, { entryKey: pkg.name })), so the key
-          // must be the full scoped package name, not the short plugin name.
-          key: '@local/dsh-market-index-cache',
+          // must be the exact package name, not the short plugin name.
+          key: 'dsh-market-index-cache',
           locale: NS,
         }, CacheConfigEntry))
       },

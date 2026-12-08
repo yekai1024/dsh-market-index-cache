@@ -3,7 +3,7 @@
 # this row only mounts after it.
 - insert:
     - id: market-index-cache
-      name: '@local/dsh-market-index-cache'
+      name: 'dsh-market-index-cache'
       # No `disabled: !!js` expression here. One was tried (`!ctx.get('pluginMarket')`)
       # and it fails the row during patch evaluation — the bundle then reports a bare
       # "failed to import" at boot and never mounts. apply() already tolerates a
