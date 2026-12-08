@@ -1,6 +1,6 @@
 {
   "name": "dsh-market-index-cache",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "type": "module",
   "description": "Cache the plugin-market index on disk and reuse it across restarts for a set number of days, so Discover opens without downloading it again.",
   "keywords": [
@@ -27,6 +27,7 @@
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
+    "./icon": "./icon.svg",
     "./locale/*.json": "./locale/*.json"
   },
   "files": [
@@ -35,6 +36,7 @@
     "lib/*.js",
     "cordis.patch.yml",
     "locale/*.json",
+    "icon.svg",
     "README.md",
     "LICENSE"
   ],
