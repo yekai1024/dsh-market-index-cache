@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Plugin Index Cache",
-    "description": "Cache the plugin-market index on disk, so Discover opens without downloading it again after a restart."
+    "description": "Cache the plugin-market index on disk so Discover opens without re-downloading, with a configurable download timeout."
   }
 }

@@ -26,7 +26,7 @@ import { join } from 'node:path'
 import * as plugin from './index.js'
 import { CONFIG_PATH } from './lib/config-routes.js'
 import { replaceConfigLines } from './lib/profile-patch.js'
-import { MAX_DAYS, resolveSettings } from './lib/settings.js'
+import { MAX_DAYS, MAX_FETCH_TIMEOUT_SEC, resolveSettings } from './lib/settings.js'
 import { readSlot, sweep, writeSlot } from './lib/store.js'
 
 // ===================== scaffolding =====================
@@ -81,9 +81,10 @@ function tempDir(prefix, base = tmpdir()) {
  * shipped module does — the wrapper is only correct against that shape, so the
  * stub keeps it rather than flattening everything into one method.
  */
-function makeMarket({ index = testIndex() } = {}) {
+function makeMarket({ index = testIndex(), fetchTimeoutMs = 15_000 } = {}) {
   const fetched = []
   const service = {
+    config: { fetchTimeoutMs },
     async fetchIndex(url) {
       fetched.push(url)
       return structuredClone(index)
@@ -108,12 +109,13 @@ function makeMarket({ index = testIndex() } = {}) {
  * arrives through `get('profileContext')`, which is one of the two ways the
  * plugin reads it in production.
  */
-function makeContext({ market, dir, patchPath } = {}) {
+function makeContext({ market, dir, patchPath, configEditor } = {}) {
   const cleanups = []
   const warnings = []
   const routes = new Map()
   const ctx = {
     pluginMarket: market?.service,
+    configEditor,
     logger: {
       info() {},
       warn(message) { warnings.push(String(message)) },
@@ -183,7 +185,7 @@ const root = await tempDir('mic-')
  */
 async function install(overrides = {}) {
   const dir = overrides.cacheDir ?? await tempDir('slot-', root)
-  const market = makeMarket()
+  const market = makeMarket({ fetchTimeoutMs: overrides.stockTimeoutMs ?? 15_000 })
   const original = market.service.fetchIndex
   const ctx = makeContext({ market, dir })
   plugin.apply(ctx, { enabled: true, maxAgeDays: 3, ...overrides, cacheDir: dir })
@@ -375,6 +377,78 @@ async function setRecord(dir, patch) {
     resolveSettings({}, {}).maxAgeDays === 3 && resolveSettings({}, {}).enabled === true)
 }
 
+// ---- 11b. fetch timeout: default, mount, live update, restore -----------
+{
+  console.log('\n# fetch timeout')
+
+  // The default is 600 seconds, applied to the market service at mount.
+  const mounted = await install()
+  check('default timeout is 600 seconds', resolveSettings({}, {}).fetchTimeoutSec === 600)
+  check('mount writes 600s into the market config', mounted.service.config.fetchTimeoutMs === 600_000,
+    `ms=${mounted.service.config.fetchTimeoutMs}`)
+
+  // A configured value wins over the default and is converted to milliseconds.
+  const custom = await install({ fetchTimeoutSec: 900, stockTimeoutMs: 15_000 })
+  check('configured timeout reaches the market config', custom.service.config.fetchTimeoutMs === 900_000,
+    `ms=${custom.service.config.fetchTimeoutMs}`)
+  custom.ctx.dispose()
+  check('dispose restores the stock timeout', custom.service.config.fetchTimeoutMs === 15_000,
+    `ms=${custom.service.config.fetchTimeoutMs}`)
+
+  // A non-default stock timeout is also restored exactly, not guessed.
+  const other = await install({ fetchTimeoutSec: 300, stockTimeoutMs: 42_000 })
+  check('a non-default stock timeout is applied over', other.service.config.fetchTimeoutMs === 300_000)
+  other.ctx.dispose()
+  check('a non-default stock timeout is restored exactly', other.service.config.fetchTimeoutMs === 42_000,
+    `ms=${other.service.config.fetchTimeoutMs}`)
+
+  // Precedence and bounds: profile row > environment > default, clamped.
+  check('timeout profile row beats the environment',
+    resolveSettings({ fetchTimeoutSec: 120 }, { DSH_MARKET_INDEX_CACHE_TIMEOUT_SEC: '300' }).fetchTimeoutSec === 120)
+  check('a timeout above the ceiling is clamped',
+    resolveSettings({ fetchTimeoutSec: 999_999 }, {}).fetchTimeoutSec === MAX_FETCH_TIMEOUT_SEC)
+  check('a zero timeout falls through to the environment',
+    resolveSettings({ fetchTimeoutSec: 0 }, { DSH_MARKET_INDEX_CACHE_TIMEOUT_SEC: '45' }).fetchTimeoutSec === 45)
+  for (const bad of ['', null, false, 1.5, 'abc', [], '  ']) {
+    check(`an unreadable timeout falls through (${JSON.stringify(bad)})`,
+      resolveSettings({ fetchTimeoutSec: bad }, { DSH_MARKET_INDEX_CACHE_TIMEOUT_SEC: '77' }).fetchTimeoutSec === 77)
+  }
+
+  // A save through the settings route updates the live market config at once.
+  const routeDir = await tempDir('timeout-route-', root)
+  const patchPath = join(routeDir, 'cordis.patch.yml')
+  await writeFile(patchPath, [
+    '- id: market-index-cache',
+    "  name: '@local/dsh-market-index-cache'",
+    '',
+  ].join('\n'), 'utf8')
+  const live = makeMarket({ fetchTimeoutMs: 15_000 })
+  const liveCtx = makeContext({ market: live, dir: routeDir, patchPath })
+  plugin.apply(liveCtx, { enabled: true, maxAgeDays: 3, fetchTimeoutSec: 600, cacheDir: routeDir })
+  const saved = await callRoute(liveCtx, CONFIG_PATH, 'POST',
+    JSON.stringify({ fetchTimeoutSec: 1200 }), { 'content-type': 'application/json' })
+  check('saving a timeout answers ok', saved.status === 200 && saved.json?.ok === true, JSON.stringify(saved.json))
+  check('a saved timeout reaches the market config without a restart', live.service.config.fetchTimeoutMs === 1_200_000,
+    `ms=${live.service.config.fetchTimeoutMs}`)
+  check('the timeout is written into the profile patch', /fetchTimeoutSec: 1200/u.test(await readFile(patchPath, 'utf8')))
+
+  const badSave = await callRoute(liveCtx, CONFIG_PATH, 'POST',
+    JSON.stringify({ fetchTimeoutSec: 0 }), { 'content-type': 'application/json' })
+  check('a zero timeout is refused by the route', badSave.status === 400, `status=${badSave.status}`)
+  const hugeSave = await callRoute(liveCtx, CONFIG_PATH, 'POST',
+    JSON.stringify({ fetchTimeoutSec: 999_999 }), { 'content-type': 'application/json' })
+  check('an out-of-range timeout is refused by the route', hugeSave.status === 400, `status=${hugeSave.status}`)
+
+  // A disabled cache still applies the timeout: it is a separate concern from
+  // disk reuse, and disabling the cache must not silently shrink the timeout.
+  const disabled = await install({ enabled: false, fetchTimeoutSec: 700 })
+  check('a disabled cache still applies the timeout', disabled.service.config.fetchTimeoutMs === 700_000,
+    `ms=${disabled.service.config.fetchTimeoutMs}`)
+  disabled.ctx.dispose()
+  liveCtx.dispose()
+  mounted.ctx.dispose()
+}
+
 // ---- 12. the settings route: a save reaches the live wrapper ------------
 {
   console.log('\n# settings route')
@@ -411,6 +485,57 @@ async function setRecord(dir, patch) {
     JSON.stringify({ maxAgeDays: 999 }), { 'content-type': 'application/json' })
   check('an out-of-range save is refused', refused.status === 400, `status=${refused.status}`)
   ctx.dispose()
+}
+
+// ---- 12b. configEditor lock timeout falls back to a direct patch write ---
+// The real host exposes configEditor, but its edit() also syncs package.json
+// through an atomic write that can time out on package.json.lock. A save must
+// still succeed by writing the patch row directly instead of surfacing an error.
+{
+  console.log('\n# configEditor lock-timeout fallback')
+  const dir = await tempDir('editor-fallback-', root)
+  const patchPath = join(dir, 'cordis.patch.yml')
+  await writeFile(patchPath, [
+    '- id: market-index-cache',
+    "  name: 'dsh-market-index-cache'",
+    '  config:',
+    '    enabled: true',
+    '    maxAgeDays: 3',
+    '    fetchTimeoutSec: 600',
+    '    cacheDir: C:/cache',
+    '',
+  ].join('\n'), 'utf8')
+
+  // An editor that always fails with the exact lock message seen in the UI.
+  const failingEditor = {
+    entries: () => [{ options: { id: 'market-index-cache' } }],
+    async edit() { throw new Error('atomic-write: timed out waiting for the writer lock at package.json.lock') },
+    documentPath: patchPath,
+  }
+  const market = makeMarket()
+  const ctx = makeContext({ market, dir, patchPath, configEditor: failingEditor })
+  plugin.apply(ctx, { enabled: true, maxAgeDays: 3, fetchTimeoutSec: 600, cacheDir: dir })
+
+  const saved = await callRoute(ctx, CONFIG_PATH, 'POST',
+    JSON.stringify({ fetchTimeoutSec: 900 }), { 'content-type': 'application/json' })
+  check('a lock timeout does not fail the save', saved.status === 200 && saved.json?.ok === true, JSON.stringify(saved.json))
+  check('the fallback reports via patch', saved.json?.via === 'patch', `via=${saved.json?.via}`)
+  check('the new timeout is written into the patch row', /fetchTimeoutSec: 900/u.test(await readFile(patchPath, 'utf8')))
+  check('the lock failure is logged, not hidden', ctx.warnings.some(w => w.includes('configEditor.edit failed')))
+  ctx.dispose()
+
+  // When the editor works, it is still preferred and reported as 'editor'.
+  const workingEditor = {
+    entries: () => [{ options: { id: 'market-index-cache' } }],
+    async edit() {},
+    documentPath: patchPath,
+  }
+  const ctx2 = makeContext({ market: makeMarket(), dir, patchPath, configEditor: workingEditor })
+  plugin.apply(ctx2, { enabled: true, maxAgeDays: 3, fetchTimeoutSec: 600, cacheDir: dir })
+  const saved2 = await callRoute(ctx2, CONFIG_PATH, 'POST',
+    JSON.stringify({ fetchTimeoutSec: 700 }), { 'content-type': 'application/json' })
+  check('a working editor is still preferred', saved2.json?.via === 'editor', `via=${saved2.json?.via}`)
+  ctx2.dispose()
 }
 
 // ---- 13. a flow-style config row must never be rewritten ----------------
@@ -498,15 +623,15 @@ async function setRecord(dir, patch) {
 // to a different document than the one intended.
 {
   console.log('\n# profile patch indentation')
-  const values = { enabled: true, maxAgeDays: 5, cacheDir: 'C:/cache' }
+  const values = { enabled: true, maxAgeDays: 5, fetchTimeoutSec: 600, cacheDir: 'C:/cache' }
 
   const top = replaceConfigLines(['- id: market-index-cache', '  name: x', ''].join('\n'), values)
   check('a top-level row gets config at 2 and keys at 4',
-    top.includes('\n  config:\n    enabled: true\n    maxAgeDays: 5\n'), JSON.stringify(top))
+    top.includes('\n  config:\n    enabled: true\n    maxAgeDays: 5\n    fetchTimeoutSec: 600\n'), JSON.stringify(top))
 
   const nested = replaceConfigLines(['- insert:', '    - id: market-index-cache', '      name: x', ''].join('\n'), values)
   check('a row under insert: gets config at 6 and keys at 8',
-    nested.includes('\n      config:\n        enabled: true\n        maxAgeDays: 5\n'), JSON.stringify(nested))
+    nested.includes('\n      config:\n        enabled: true\n        maxAgeDays: 5\n        fetchTimeoutSec: 600\n'), JSON.stringify(nested))
 
   const existing = replaceConfigLines([
     '- insert:',

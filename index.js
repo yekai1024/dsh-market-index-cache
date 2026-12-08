@@ -50,7 +50,12 @@ export function apply(ctx, config) {
   const settings = resolveSettings(config)
 
   /** The live settings, shared by the wrapper and the config route. */
-  let live = { enabled: settings.enabled, maxAgeDays: settings.maxAgeDays, cacheDir: '' }
+  let live = {
+    enabled: settings.enabled,
+    maxAgeDays: settings.maxAgeDays,
+    fetchTimeoutSec: settings.fetchTimeoutSec,
+    cacheDir: '',
+  }
 
   let dir = null
   let failure

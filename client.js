@@ -27,24 +27,30 @@ window.__ModuleLoader__.load({
       zh: {
         'config.section': '插件索引缓存',
         'config.days': '缓存天数',
+        'config.timeout': '下载超时（秒）',
         'config.enabled': '启用缓存',
         'config.save': '保存',
         'config.saved': '已保存',
         'config.saveFailed': '保存失败',
         'config.error': '缓存不可用：',
-        'config.hint': '下载过的插件索引在这么多天内直接复用本地副本，不再重新下载。0 表示每次都联网；改动立即生效，无需重启。',
+        'config.hint': '索引在这么多天内复用本地副本；0 表示每次联网。改动立即生效。',
+        'config.timeoutHint': '单次下载的等待上限；索引大、网络慢时可调大。',
         'config.invalid': '缓存天数需为 0–{max} 的整数',
+        'config.invalidTimeout': '下载超时需为 1–{max} 的整数秒',
       },
       en: {
         'config.section': 'Plugin index cache',
         'config.days': 'Cache days',
+        'config.timeout': 'Download timeout (s)',
         'config.enabled': 'Enable cache',
         'config.save': 'Save',
         'config.saved': 'Saved',
         'config.saveFailed': 'Could not save',
         'config.error': 'Cache unavailable: ',
-        'config.hint': 'A downloaded plugin index is reused from disk for this many days instead of being downloaded again. 0 means always fetch. Changes apply at once — no restart needed.',
+        'config.hint': 'The index is reused from disk for this many days; 0 means always fetch. Changes apply at once.',
+        'config.timeoutHint': 'How long to wait for one download; raise it for a large index on a slow link.',
         'config.invalid': 'Cache days must be an integer from 0 to {max}',
+        'config.invalidTimeout': 'Download timeout must be an integer from 1 to {max} seconds',
       },
     }
 
@@ -108,7 +114,11 @@ window.__ModuleLoader__.load({
 
     /** The configuration section shown inline on the bundle's detail page. */
     function CacheConfigSection({ t }) {
-      const [days, setDays] = React.useState('')
+      // Seeded with the defaults so the spin boxes always have a current value
+      // to step from. An empty number input makes the browser's arrows jump to
+      // the `min` (1 for the timeout), which reads as "starts from 1".
+      const [days, setDays] = React.useState('3')
+      const [timeout, setTimeout] = React.useState('600')
       const [enabled, setEnabled] = React.useState(true)
       // Reported by the Host when it could not place the cache directory (no
       // profile, a relative path): without it the fields stay disabled and the
@@ -118,6 +128,7 @@ window.__ModuleLoader__.load({
       // of the same bound drift apart, and the one the user can see would be
       // the wrong one.
       const [maxDays, setMaxDays] = React.useState(365)
+      const [maxTimeout, setMaxTimeout] = React.useState(86400)
       const [saving, setSaving] = React.useState(false)
       const [status, setStatus] = React.useState({ kind: 'idle', text: '' })
 
@@ -131,6 +142,8 @@ window.__ModuleLoader__.load({
             if (!live) return
             if (Number.isFinite(payload?.maxAgeDays)) setDays(String(payload.maxAgeDays))
             if (Number.isFinite(payload?.maxDays)) setMaxDays(payload.maxDays)
+            if (Number.isFinite(payload?.fetchTimeoutSec)) setTimeout(String(payload.fetchTimeoutSec))
+            if (Number.isFinite(payload?.maxFetchTimeoutSec)) setMaxTimeout(payload.maxFetchTimeoutSec)
             if (typeof payload?.enabled === 'boolean') setEnabled(payload.enabled)
             setHostError(typeof payload?.error === 'string' ? payload.error : '')
           } catch {
@@ -142,17 +155,23 @@ window.__ModuleLoader__.load({
 
       const parsed = Number(days)
       const valid = days !== '' && Number.isInteger(parsed) && parsed >= 0 && parsed <= maxDays
+      const parsedTimeout = Number(timeout)
+      const validTimeout = timeout !== '' && Number.isInteger(parsedTimeout) && parsedTimeout >= 1 && parsedTimeout <= maxTimeout
 
       const save = async () => {
         if (!valid) {
           setStatus({ kind: 'err', text: t('config.invalid').replace('{max}', String(maxDays)) })
           return
         }
+        if (!validTimeout) {
+          setStatus({ kind: 'err', text: t('config.invalidTimeout').replace('{max}', String(maxTimeout)) })
+          return
+        }
         // A second click would queue a second write of the same row.
         if (saving) return
         setSaving(true)
         try {
-          const result = await saveSettings({ enabled, maxAgeDays: parsed })
+          const result = await saveSettings({ enabled, maxAgeDays: parsed, fetchTimeoutSec: parsedTimeout })
           if (result.ok) setStatus({ kind: 'ok', text: t('config.saved') })
           else setStatus({ kind: 'err', text: `${t('config.saveFailed')} (${result.detail})` })
         } finally {
@@ -185,15 +204,32 @@ window.__ModuleLoader__.load({
             placeholder: '3',
             onChange: event => { setDays(event.target.value); setStatus({ kind: 'idle', text: '' }) },
           }),
+        ]),
+        h('div', { key: 'daysHint', style: styles.hint }, t('config.hint')),
+        h('div', { key: 'timeoutRow', style: styles.row }, [
+          h('span', { key: 'label', style: styles.label }, t('config.timeout')),
+          h('input', {
+            key: 'timeout',
+            type: 'number',
+            min: 1,
+            max: maxTimeout,
+            step: 10,
+            style: styles.input,
+            value: timeout,
+            placeholder: '600',
+            onChange: event => { setTimeout(event.target.value); setStatus({ kind: 'idle', text: '' }) },
+          }),
+        ]),
+        h('div', { key: 'timeoutHint', style: styles.hint }, t('config.timeoutHint')),
+        h('div', { key: 'saveRow', style: styles.row }, [
           h('button', {
             key: 'save',
             type: 'button',
             style: styles.primary,
             onClick: save,
-            disabled: !valid || saving,
+            disabled: !valid || !validTimeout || saving,
           }, t('config.save')),
         ]),
-        h('div', { key: 'hint', style: styles.hint }, t('config.hint')),
         hostError === ''
           ? null
           : h('div', { key: 'hostError', role: 'status', style: styles.err }, `${t('config.error')}${hostError}`),
