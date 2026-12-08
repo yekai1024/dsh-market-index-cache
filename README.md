@@ -24,12 +24,6 @@ dsh plugin --profile desktop add github:yekai1024/dsh-market-index-cache
 
 安装后重启 DeepSeek Harness 生效。
 
-开发时也可以从本地目录安装（把路径换成本插件所在目录的绝对路径）：
-
-```sh
-dsh plugin --profile desktop add link:/absolute/path/to/dsh-market-index-cache
-```
-
 ## 使用
 
 装好即在后台生效，无需手动操作。需要调整参数时：
