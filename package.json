@@ -20,6 +20,9 @@
     "url": "https://github.com/yekai1024/dsh-market-index-cache/issues"
   },
   "homepage": "https://github.com/yekai1024/dsh-market-index-cache#readme",
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/"
+  },
   "engines": {
     "dsh": ">=0.3.0-rc.1"
   },
