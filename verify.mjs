@@ -658,8 +658,11 @@ async function setRecord(dir, patch) {
 {
   console.log('\n# store without a window')
   const dir = await tempDir('nowin-', root)
-  await writeSlot(dir, URL_A, Buffer.from(JSON.stringify(testIndex())), () => Date.now() - 10_000)
-  check('an unspecified window does not serve the entry', await readSlot(dir, URL_A, {}) === null)
+  const fetchedAt = Date.now()
+  const now = () => fetchedAt
+  await writeSlot(dir, URL_A, Buffer.from(JSON.stringify(testIndex())), now)
+  check('an unspecified window does not serve a just-written entry', await readSlot(dir, URL_A, { now }) === null)
+  check('a zero window does not serve a just-written entry', await readSlot(dir, URL_A, { maxAgeMs: 0, now }) === null)
 
   const same = await readSlot(dir, URL_A, { maxAgeMs: 3 * DAY })
   check('a real window serves the same entry', same?.index?.format === 1)
