@@ -43,8 +43,11 @@ export const name = 'market-index-cache'
  *  Every service read off `ctx` at apply time must be declared here — the host
  *  denies undeclared ones even for property reads ("cannot get property …
  *  without inject"): an undeclared profileContext left the config routes
- *  unregistered (bare 400), an undeclared configEditor failed every save (500). */
-export const inject = ['pluginMarket', 'webServer', 'profileContext', 'connection', 'configEditor']
+ *  unregistered (bare 400), an undeclared configEditor failed every save (500).
+ *  `connection` was dropped in the 0.3.0-rc.1 adaptation: the requestRejection
+ *  hook it carried was removed and route authentication is the admission
+ *  layer's job now, so reading the service here would only risk the deny. */
+export const inject = ['pluginMarket', 'webServer', 'profileContext', 'configEditor']
 
 export function apply(ctx, config) {
   const settings = resolveSettings(config)

@@ -71,7 +71,13 @@ headless、CI 这类环境可以用环境变量，优先级低于设置页里保
 
 这个插件依赖插件市场的内部实现，没有公开扩展点可用。DeepSeek Harness 升级后如果「发现」页表现异常，先把它停用，市场就恢复原样了。
 
-要求 `0.2.2-rc.2` 及以上，在 `0.2.2-rc.5` 上验证过。
+要求 `0.3.0-rc.1` 及以上，在 `0.3.0-rc.1` 上验证过。
+
+老版本 DeepSeek Harness（`0.2.x` 及更早）请安装 `1.1.1`：
+
+```sh
+dsh plugin --profile desktop add dsh-market-index-cache@1.1.1
+```
 
 ## License
 
