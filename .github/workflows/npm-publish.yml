@@ -14,6 +14,6 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: ./.github/workflows/npm-publish-reusable.yml
+    uses: yekai1024/shared-workflows/.github/workflows/npm-publish-reusable.yml@main
     with:
       verify: true
