@@ -1,40 +1,19 @@
 name: Publish to npm
 
-# 每次 GitHub release 正式发布（published，含草稿转正式）时，
-# 自动跑一遍离线校验，然后把 package.json 里的版本发到 npmjs。
-# 幂等：版本号已在 npm 上存在时跳过，不会重复发包。
 on:
   release:
     types: [published]
 
+concurrency:
+  group: npm-publish-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   publish:
-    runs-on: ubuntu-latest
+    if: ${{ !github.event.release.prerelease }}
     permissions:
       contents: read
-      id-token: write # npm provenance
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          registry-url: https://registry.npmjs.org/
-
-      - name: Skip if this version is already on npm
-        run: |
-          VERSION=$(node -p "require('./package.json').version")
-          if npm view "dsh-market-index-cache@$VERSION" version >/dev/null 2>&1; then
-            echo "::notice::dsh-market-index-cache@$VERSION is already published, skipping"
-            echo "SKIP_PUBLISH=true" >> "$GITHUB_ENV"
-          fi
-
-      - name: Run offline verification
-        if: env.SKIP_PUBLISH != 'true'
-        run: node verify.mjs
-
-      - name: Publish
-        if: env.SKIP_PUBLISH != 'true'
-        run: npm publish --provenance
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      id-token: write
+    uses: ./.github/workflows/npm-publish-reusable.yml
+    with:
+      verify: true
